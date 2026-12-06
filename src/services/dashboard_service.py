@@ -227,10 +227,12 @@ class CommandCenterService:
         payload: dict[str, Any],
         actor: str = "Dispatch Desk",
         role_id: str = "COMMISSIONER",
+        officer_dept_id: str | None = None,
     ) -> TrackableRecord:
         policy = RolePolicyRegistry.get(role_id)
         record = RecordFactory.create_record(payload)
-        policy.assert_can_create_record(record.record_category())
+        effective_dept = officer_dept_id if officer_dept_id is not None else record.department_id
+        policy.assert_can_create_record(record.record_category(), record.department_id, effective_dept)
 
         self._require_department(record.department_id)
         if record.assigned_officer_id:

@@ -166,7 +166,7 @@ def create_app(db_path: str | Path = "data/command_center.db", seed_demo: bool =
             return jsonify([r.to_dict() for r in records])
         payload = request.get_json(force=True) or {}
         actor = f"{officer.full_name} ({officer.badge_number})"
-        record = service.create_record(payload, actor=actor, role_id=officer.role_id)
+        record = service.create_record(payload, actor=actor, role_id=officer.role_id, officer_dept_id=officer.department_id)
         return jsonify(record.to_dict()), 201
 
     @app.route("/api/records/<record_id>", methods=["GET"])
