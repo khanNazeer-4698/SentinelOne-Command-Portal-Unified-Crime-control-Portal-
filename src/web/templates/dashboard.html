@@ -1,0 +1,543 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>SentinelOne — Unified Police, Crime &amp; Verification Command Dashboard</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/styles.css') }}">
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Sidebar -->
+    <aside class="sidebar">
+      <div class="brand">
+        <div class="brand-badge">S1</div>
+        <div>
+          <div class="brand-title">SentinelOne</div>
+          <div class="brand-sub">Police &amp; Verification Command</div>
+        </div>
+      </div>
+
+      <div class="sidebar-section role-box">
+        <div class="sidebar-label">Active RBAC Role (Policy Pattern)</div>
+        <select id="activeRoleSelect" class="select-input"></select>
+        <div id="rolePolicySummary" class="muted-small"></div>
+      </div>
+
+      <nav class="nav-menu" aria-label="Primary Views">
+        <button class="nav-item active" data-view="overview">Command Overview</button>
+        <button class="nav-item" data-view="crimes">Crime Cases Tracker</button>
+        <button class="nav-item" data-view="verifications">Police Verification Desk</button>
+        <button class="nav-item" data-view="tasks">Inter-Department Hub</button>
+        <button class="nav-item" data-view="departments">Departments &amp; Officers</button>
+        <button class="nav-item" data-view="audit">Audit &amp; Integrity Chain</button>
+        <button class="nav-item" data-view="oop">Live OOP Inspector</button>
+      </nav>
+
+      <div class="sidebar-section">
+        <div class="sidebar-label">Quick Department Scope</div>
+        <select id="globalDeptFilter" class="select-input">
+          <option value="">All Departments (Unified)</option>
+        </select>
+      </div>
+
+      <div class="sidebar-section">
+        <div class="sidebar-label">Export Briefings (Strategy)</div>
+        <div class="export-group">
+          <a class="btn-export" href="/api/export/csv" target="_blank">CSV</a>
+          <a class="btn-export" href="/api/export/json" target="_blank">JSON</a>
+          <a class="btn-export" href="/api/export/txt" target="_blank">Brief TXT</a>
+        </div>
+      </div>
+
+      <div class="sidebar-footer">
+        <span class="oop-pill">Python OOP Architecture</span>
+        <span class="muted-small">ABC • Policy • Spec • Template • SHA-256</span>
+      </div>
+    </aside>
+
+    <!-- Main Workspace -->
+    <main class="main-content">
+      <header class="topbar">
+        <div>
+          <h1 id="viewTitle">Command Overview</h1>
+          <p id="viewSubtitle" class="muted">Unified operational picture across crime investigation, police verification &amp; specialist units</p>
+        </div>
+        <div class="topbar-actions">
+          <input id="globalSearch" type="search" class="search-input" placeholder="Search FIR, Case ID, Applicant, Location...">
+          <button class="btn btn-warn" id="btnSimulateIncident" title="Presentation Mode: Trigger live multi-department incident">⚡ Simulate Incident</button>
+          <button class="btn btn-primary" id="btnOpenCrimeModal">+ New Crime Case</button>
+          <button class="btn btn-accent" id="btnOpenVerifModal">+ New Verification</button>
+        </div>
+      </header>
+
+      <!-- KPI Row -->
+      <section class="kpi-grid" id="kpiGrid"></section>
+
+      <!-- View: Overview -->
+      <section class="view-panel active" id="view-overview">
+        <div class="charts-grid">
+          <div class="card">
+            <div class="card-header">
+              <h2>Polymorphic Case &amp; Verification Mix</h2>
+              <span class="badge badge-info">Live Subclasses</span>
+            </div>
+            <div id="subclassChart" class="chart-container"></div>
+          </div>
+          <div class="card">
+            <div class="card-header">
+              <h2>Department Open Load &amp; SLA Health</h2>
+              <span id="slaBadgeSummary" class="badge badge-success">SLA Active</span>
+            </div>
+            <div id="deptBarChart" class="chart-container"></div>
+          </div>
+        </div>
+
+        <div class="split-grid" style="margin-top:18px;">
+          <div class="card">
+            <div class="card-header">
+              <h2>Priority Triage Queue (Polymorphic Urgency + SLA)</h2>
+              <span class="badge badge-info">Sorted via __lt__</span>
+            </div>
+            <div class="table-wrap">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th>ID / Type</th>
+                    <th>Title &amp; Location</th>
+                    <th>Dept</th>
+                    <th>Status</th>
+                    <th>SLA Timer</th>
+                    <th>Urgency</th>
+                    <th>Action</th>
+                  </tr>
+                </thead>
+                <tbody id="overviewQueueBody"></tbody>
+              </table>
+            </div>
+          </div>
+
+          <div class="stack-col">
+            <div class="card">
+              <div class="card-header">
+                <h2>Department Workload Matrix</h2>
+              </div>
+              <div id="deptWorkloadList" class="workload-list"></div>
+            </div>
+
+            <div class="card">
+              <div class="card-header">
+                <h2>Live High-Priority &amp; Auto-Match Alerts</h2>
+              </div>
+              <div id="alertsList" class="alerts-list"></div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- View: Crime Cases -->
+      <section class="view-panel" id="view-crimes">
+        <div class="card">
+          <div class="card-header">
+            <h2>Active &amp; Historical Crime Cases</h2>
+            <div class="filters-inline">
+              <select id="crimeStatusFilter" class="select-input compact">
+                <option value="">All Statuses</option>
+                <option value="REPORTED">REPORTED</option>
+                <option value="UNDER_INVESTIGATION">UNDER_INVESTIGATION</option>
+                <option value="FORENSICS_PENDING">FORENSICS_PENDING</option>
+                <option value="CHARGESHEET_FILED">CHARGESHEET_FILED</option>
+                <option value="CLOSED_SOLVED">CLOSED_SOLVED</option>
+                <option value="CLOSED_UNSOLVED">CLOSED_UNSOLVED</option>
+              </select>
+              <select id="crimePriorityFilter" class="select-input compact">
+                <option value="">All Priorities</option>
+                <option value="CRITICAL">CRITICAL</option>
+                <option value="HIGH">HIGH</option>
+                <option value="MEDIUM">MEDIUM</option>
+                <option value="LOW">LOW</option>
+              </select>
+            </div>
+          </div>
+          <div class="table-wrap">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>Case / FIR</th>
+                  <th>Subclass &amp; Title</th>
+                  <th>Complainant</th>
+                  <th>Department</th>
+                  <th>Officer</th>
+                  <th>Status</th>
+                  <th>Urgency / SLA</th>
+                  <th>Inspect</th>
+                </tr>
+              </thead>
+              <tbody id="crimeTableBody"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- View: Verifications -->
+      <section class="view-panel" id="view-verifications">
+        <div class="card">
+          <div class="card-header">
+            <h2>Police Verification &amp; Clearance Tracker</h2>
+            <div class="filters-inline">
+              <select id="verifStatusFilter" class="select-input compact">
+                <option value="">All Statuses</option>
+                <option value="SUBMITTED">SUBMITTED</option>
+                <option value="DOCUMENT_CHECK">DOCUMENT_CHECK</option>
+                <option value="FIELD_VERIFICATION">FIELD_VERIFICATION</option>
+                <option value="CRIMINAL_SCREENING">CRIMINAL_SCREENING</option>
+                <option value="APPROVED">APPROVED</option>
+                <option value="REJECTED">REJECTED</option>
+              </select>
+            </div>
+          </div>
+          <div class="table-wrap">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>Verif ID</th>
+                  <th>Type &amp; Title</th>
+                  <th>Applicant &amp; Ref</th>
+                  <th>Checks (ID / Addr / Hit)</th>
+                  <th>Status</th>
+                  <th>Urgency / SLA</th>
+                  <th>Inspect</th>
+                </tr>
+              </thead>
+              <tbody id="verifTableBody"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- View: Inter-Department Hub -->
+      <section class="view-panel" id="view-tasks">
+        <div class="card">
+          <div class="card-header">
+            <h2>Inter-Department Coordination Requests</h2>
+            <button class="btn btn-primary btn-sm" id="btnOpenTaskModal">+ Dispatch Cross-Dept Request</button>
+          </div>
+          <div class="table-wrap">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>Task ID</th>
+                  <th>Linked Record</th>
+                  <th>Route (From → To)</th>
+                  <th>Task &amp; Instructions</th>
+                  <th>Priority</th>
+                  <th>Status</th>
+                  <th>Update Status</th>
+                </tr>
+              </thead>
+              <tbody id="tasksTableBody"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- View: Departments & Officers -->
+      <section class="view-panel" id="view-departments">
+        <div class="split-grid equal">
+          <div class="card">
+            <div class="card-header">
+              <h2>Police &amp; Public Service Departments</h2>
+            </div>
+            <div id="departmentsCards" class="dept-cards"></div>
+          </div>
+          <div class="card">
+            <div class="card-header">
+              <h2>Officer Roster</h2>
+              <button class="btn btn-primary btn-sm" id="btnOpenOfficerModal">+ Register Officer</button>
+            </div>
+            <div class="table-wrap">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th>Badge</th>
+                    <th>Name &amp; Rank</th>
+                    <th>Department</th>
+                    <th>Specialization</th>
+                  </tr>
+                </thead>
+                <tbody id="officersTableBody"></tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- View: Audit Log -->
+      <section class="view-panel" id="view-audit">
+        <div class="card">
+          <div class="card-header">
+            <div>
+              <h2>Tamper-Evident Audit Trail (Observer + SHA-256 Chain)</h2>
+              <div id="auditChainBanner" class="muted-small">Checking cryptographic chain...</div>
+            </div>
+            <button class="btn btn-accent btn-sm" id="btnVerifyAuditChain">Verify SHA-256 Chain</button>
+          </div>
+          <div class="table-wrap">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>Timestamp</th>
+                  <th>Event</th>
+                  <th>Record</th>
+                  <th>Department</th>
+                  <th>Details</th>
+                  <th>Actor</th>
+                  <th>SHA-256 Hash</th>
+                </tr>
+              </thead>
+              <tbody id="auditTableBody"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- View: Live OOP Inspector -->
+      <section class="view-panel" id="view-oop">
+        <div class="split-grid equal">
+          <div class="card">
+            <div class="card-header">
+              <h2>Live Runtime OOP Object Inspector</h2>
+              <select id="oopRecordSelect" class="select-input compact"></select>
+            </div>
+            <div id="oopInspectorBody"></div>
+          </div>
+
+          <div class="card">
+            <div class="card-header">
+              <h2>OOP Principles &amp; Design Patterns Map</h2>
+            </div>
+            <div class="oop-grid" id="oopPatternsMap"></div>
+          </div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <!-- Record Detail Slide-over Drawer -->
+  <div id="recordDrawer" class="drawer hidden" role="dialog" aria-modal="true">
+    <div class="drawer-backdrop" id="drawerBackdrop"></div>
+    <div class="drawer-panel">
+      <div class="drawer-header">
+        <div>
+          <span id="drawerBadge" class="badge badge-info"></span>
+          <h2 id="drawerTitle">Record Detail</h2>
+          <div id="drawerSub" class="muted-small"></div>
+        </div>
+        <div style="display:flex;gap:8px;align-items:center;">
+          <a id="drawerPrintLink" class="btn btn-accent btn-sm" href="#" target="_blank" style="text-decoration:none;">Print Official Doc</a>
+          <button class="btn-close" id="btnCloseDrawer" aria-label="Close">&times;</button>
+        </div>
+      </div>
+      <div id="drawerBody" class="drawer-body"></div>
+    </div>
+  </div>
+
+  <!-- Modal: New Crime Case -->
+  <div id="crimeModal" class="modal hidden">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h3>Register Crime Case / FIR</h3>
+        <button class="btn-close" data-close-modal="crimeModal">&times;</button>
+      </div>
+      <form id="crimeForm" class="form-grid">
+        <label>Case Subclass / Type
+          <select name="crime_type" id="crimeTypeSelect">
+            <option value="GENERAL">Standard Crime Case (CrimeCase)</option>
+            <option value="BURGLARY">Burglary / Robbery (CrimeCase)</option>
+            <option value="ASSAULT">Assault / Dispute (CrimeCase)</option>
+            <option value="CYBER_FRAUD">Cyber Fraud / Phishing (CyberCrimeCase)</option>
+            <option value="MISSING_PERSON">Missing Person (MissingPersonCase)</option>
+          </select>
+        </label>
+        <label>Department
+          <select name="department_id" id="crimeDeptSelect"></select>
+        </label>
+        <label class="full">Case Title
+          <input type="text" name="title" required placeholder="e.g., Commercial Warehouse Break-in">
+        </label>
+        <label class="full">Description
+          <textarea name="description" rows="2" required placeholder="Incident details, modus operandi..."></textarea>
+        </label>
+        <label>Complainant Name
+          <input type="text" name="complainant_name" required placeholder="Full name">
+        </label>
+        <label>Complainant Contact
+          <input type="text" name="complainant_contact" placeholder="+91-...">
+        </label>
+        <label>Location
+          <input type="text" name="location" required placeholder="Sector / Street / Landmark">
+        </label>
+        <label>Priority
+          <select name="priority">
+            <option value="MEDIUM">MEDIUM</option>
+            <option value="HIGH">HIGH</option>
+            <option value="CRITICAL">CRITICAL</option>
+            <option value="LOW">LOW</option>
+          </select>
+        </label>
+        <div id="cyberFields" class="conditional-fields full hidden">
+          <label>Estimated Financial Loss
+            <input type="number" name="financial_loss" min="0" step="100" value="0">
+          </label>
+          <label>Digital Artifacts (IP / UPI / URL)
+            <input type="text" name="digital_artifacts" placeholder="IPs, wallet IDs, URLs">
+          </label>
+        </div>
+        <div id="missingFields" class="conditional-fields full hidden">
+          <label>Subject Age
+            <input type="number" name="subject_age" min="0" max="120" value="0">
+          </label>
+          <label>Last Seen Details
+            <input type="text" name="last_seen_details" placeholder="Clothing, time, CCTV point">
+          </label>
+        </div>
+        <div class="modal-actions full">
+          <button type="button" class="btn btn-ghost" data-close-modal="crimeModal">Cancel</button>
+          <button type="submit" class="btn btn-primary">Create Crime Case</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Modal: New Police Verification -->
+  <div id="verifModal" class="modal hidden">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h3>Submit Police Verification Request</h3>
+        <button class="btn-close" data-close-modal="verifModal">&times;</button>
+      </div>
+      <form id="verifForm" class="form-grid">
+        <label>Verification Type (Subclass)
+          <select name="verification_type" id="verifTypeSelect">
+            <option value="PASSPORT">Passport Verification (PassportVerification)</option>
+            <option value="EMPLOYMENT">Employment Clearance (EmploymentVerification)</option>
+            <option value="ARMS_LICENSE">Arms License Scrutiny (ArmsLicenseVerification)</option>
+            <option value="TENANT">Tenant Verification</option>
+            <option value="CHARACTER">General Character Certificate</option>
+          </select>
+        </label>
+        <label>Department
+          <select name="department_id" id="verifDeptSelect"></select>
+        </label>
+        <label class="full">Request Title
+          <input type="text" name="title" required placeholder="e.g., Passport Clearance — Priya Nair">
+        </label>
+        <label>Applicant Name
+          <input type="text" name="applicant_name" required placeholder="Full legal name">
+        </label>
+        <label>Applicant ID / File Number
+          <input type="text" name="applicant_id_number" required placeholder="e.g., RPO-992011">
+        </label>
+        <label>Applicant Phone
+          <input type="text" name="applicant_phone" placeholder="+91-...">
+        </label>
+        <label>Priority
+          <select name="priority">
+            <option value="MEDIUM">MEDIUM</option>
+            <option value="HIGH">HIGH</option>
+            <option value="CRITICAL">CRITICAL</option>
+            <option value="LOW">LOW</option>
+          </select>
+        </label>
+        <label class="full">Address / Jurisdiction Location
+          <input type="text" name="location" required placeholder="Residential address & station area">
+        </label>
+        <label class="full" id="employerField">Employer Name (for Employment PCC)
+          <input type="text" name="employer_name" placeholder="Organization name">
+        </label>
+        <label class="full">Verification Notes
+          <textarea name="description" rows="2" required placeholder="Scope of clearance requested..."></textarea>
+        </label>
+        <div class="modal-actions full">
+          <button type="button" class="btn btn-ghost" data-close-modal="verifModal">Cancel</button>
+          <button type="submit" class="btn btn-accent">Submit Verification</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Modal: New Inter-Department Task -->
+  <div id="taskModal" class="modal hidden">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h3>Dispatch Inter-Department Request</h3>
+        <button class="btn-close" data-close-modal="taskModal">&times;</button>
+      </div>
+      <form id="taskForm" class="form-grid">
+        <label class="full">Linked Case / Verification ID
+          <select name="record_id" id="taskRecordSelect" required></select>
+        </label>
+        <label>From Department
+          <select name="from_department_id" id="taskFromDeptSelect" required></select>
+        </label>
+        <label>To Department
+          <select name="to_department_id" id="taskToDeptSelect" required></select>
+        </label>
+        <label class="full">Task Title
+          <input type="text" name="title" required placeholder="e.g., Expedite DNA & Fingerprint Match">
+        </label>
+        <label class="full">Instructions
+          <textarea name="instructions" rows="2" required placeholder="Specific lab/field actions needed..."></textarea>
+        </label>
+        <label>Priority
+          <select name="priority">
+            <option value="HIGH">HIGH</option>
+            <option value="CRITICAL">CRITICAL</option>
+            <option value="MEDIUM">MEDIUM</option>
+            <option value="LOW">LOW</option>
+          </select>
+        </label>
+        <div class="modal-actions full">
+          <button type="button" class="btn btn-ghost" data-close-modal="taskModal">Cancel</button>
+          <button type="submit" class="btn btn-primary">Dispatch Request</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Modal: Register Officer -->
+  <div id="officerModal" class="modal hidden">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h3>Register Department Officer</h3>
+        <button class="btn-close" data-close-modal="officerModal">&times;</button>
+      </div>
+      <form id="officerForm" class="form-grid">
+        <label>Full Name
+          <input type="text" name="full_name" required placeholder="e.g., SI Arjun Verma">
+        </label>
+        <label>Badge Number
+          <input type="text" name="badge_number" required placeholder="e.g., POL-7721">
+        </label>
+        <label>Rank
+          <input type="text" name="rank" required placeholder="Inspector / Sub-Inspector">
+        </label>
+        <label>Department
+          <select name="department_id" id="officerDeptSelect" required></select>
+        </label>
+        <label class="full">Specialization
+          <input type="text" name="specialization" placeholder="e.g., Ballistics, Cyber Forensics, Field Verification">
+        </label>
+        <div class="modal-actions full">
+          <button type="button" class="btn btn-ghost" data-close-modal="officerModal">Cancel</button>
+          <button type="submit" class="btn btn-primary">Register Officer</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <div id="toast" class="toast hidden"></div>
+
+  <script src="{{ url_for('static', filename='js/app.js') }}"></script>
+</body>
+</html>
