@@ -50,7 +50,9 @@ class SQLiteRepository(BaseRepository):
                     specialization TEXT DEFAULT '',
                     active INTEGER DEFAULT 1,
                     phone TEXT DEFAULT '',
-                    email TEXT DEFAULT ''
+                    email TEXT DEFAULT '',
+                    role_id TEXT NOT NULL DEFAULT 'INVESTIGATOR',
+                    password_hash TEXT NOT NULL DEFAULT ''
                 );
 
                 CREATE TABLE IF NOT EXISTS records (
@@ -117,6 +119,11 @@ class SQLiteRepository(BaseRepository):
                 self._conn.execute("ALTER TABLE audit_logs ADD COLUMN prev_hash TEXT NOT NULL DEFAULT ''")
             if "entry_hash" not in cols:
                 self._conn.execute("ALTER TABLE audit_logs ADD COLUMN entry_hash TEXT NOT NULL DEFAULT ''")
+            off_cols = {row["name"] for row in self._conn.execute("PRAGMA table_info(officers)").fetchall()}
+            if "role_id" not in off_cols:
+                self._conn.execute("ALTER TABLE officers ADD COLUMN role_id TEXT NOT NULL DEFAULT 'INVESTIGATOR'")
+            if "password_hash" not in off_cols:
+                self._conn.execute("ALTER TABLE officers ADD COLUMN password_hash TEXT NOT NULL DEFAULT ''")
 
     def close(self) -> None:
         self._conn.close()
@@ -177,8 +184,8 @@ class SQLiteRepository(BaseRepository):
         with self._conn:
             self._conn.execute(
                 """
-                INSERT INTO officers (person_id, full_name, badge_number, rank, department_id, specialization, active, phone, email)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                INSERT INTO officers (person_id, full_name, badge_number, rank, department_id, specialization, active, phone, email, role_id, password_hash)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 ON CONFLICT(person_id) DO UPDATE SET
                     full_name=excluded.full_name,
                     badge_number=excluded.badge_number,
@@ -187,7 +194,9 @@ class SQLiteRepository(BaseRepository):
                     specialization=excluded.specialization,
                     active=excluded.active,
                     phone=excluded.phone,
-                    email=excluded.email
+                    email=excluded.email,
+                    role_id=excluded.role_id,
+                    password_hash=excluded.password_hash
                 """,
                 (
                     officer.person_id,
@@ -199,10 +208,15 @@ class SQLiteRepository(BaseRepository):
                     1 if officer.active else 0,
                     officer.phone,
                     officer.email,
+                    officer.role_id,
+                    officer.password_hash,
                 ),
             )
 
     def _row_to_officer(self, r: sqlite3.Row) -> Officer:
+        keys = r.keys()
+        stored_hash = r["password_hash"] if "password_hash" in keys and r["password_hash"] else None
+        stored_role = r["role_id"] if "role_id" in keys and r["role_id"] else None
         return Officer(
             person_id=r["person_id"],
             full_name=r["full_name"],
@@ -213,6 +227,8 @@ class SQLiteRepository(BaseRepository):
             active=bool(r["active"]),
             phone=r["phone"],
             email=r["email"],
+            role_id=stored_role,
+            password_hash=stored_hash,
         )
 
     def list_officers(self, department_id: str | None = None) -> list[Officer]:
@@ -227,6 +243,12 @@ class SQLiteRepository(BaseRepository):
 
     def get_officer(self, officer_id: str) -> Officer | None:
         r = self._conn.execute("SELECT * FROM officers WHERE person_id = ?", (officer_id,)).fetchone()
+        return self._row_to_officer(r) if r else None
+
+    def get_officer_by_badge(self, badge_number: str) -> Officer | None:
+        r = self._conn.execute(
+            "SELECT * FROM officers WHERE UPPER(badge_number) = ?", (badge_number.strip().upper(),)
+        ).fetchone()
         return self._row_to_officer(r) if r else None
 
     def save_record(self, record: TrackableRecord) -> None:

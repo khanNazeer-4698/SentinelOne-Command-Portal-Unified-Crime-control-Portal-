@@ -2,14 +2,40 @@
 
 from __future__ import annotations
 
+import hashlib
+import hmac
+import secrets
 from typing import Any
 
 from src.exceptions import ValidationError
 from src.models.base import Person
 
 
+def hash_password(password: str, salt: str | None = None) -> str:
+    """Hash an officer password using PBKDF2-HMAC-SHA256 with a random salt."""
+    if not password or len(password) < 4:
+        raise ValidationError("Officer password must be at least 4 characters.")
+    actual_salt = salt or secrets.token_hex(16)
+    digest = hashlib.pbkdf2_hmac("sha256", password.encode("utf-8"), actual_salt.encode("utf-8"), 100_000).hex()
+    return f"pbkdf2_sha256${actual_salt}${digest}"
+
+
+def verify_password_hash(password: str, stored_hash: str) -> bool:
+    """Verify a plaintext password against a stored PBKDF2-HMAC-SHA256 hash."""
+    if not password or not stored_hash or "$" not in stored_hash:
+        return False
+    parts = stored_hash.split("$")
+    if len(parts) != 3 or parts[0] != "pbkdf2_sha256":
+        return False
+    _, salt, expected_digest = parts
+    candidate_digest = hashlib.pbkdf2_hmac("sha256", password.encode("utf-8"), salt.encode("utf-8"), 100_000).hex()
+    return hmac.compare_digest(candidate_digest, expected_digest)
+
+
 class Officer(Person):
-    """Law enforcement officer belonging to a specific department."""
+    """Law enforcement officer belonging to a specific department with RBAC role and credentials."""
+
+    VALID_ROLES = ("COMMISSIONER", "DEPARTMENT_HEAD", "INVESTIGATOR", "FORENSICS", "VERIFICATION_OFFICER")
 
     def __init__(
         self,
@@ -22,15 +48,52 @@ class Officer(Person):
         phone: str = "",
         email: str = "",
         person_id: str | None = None,
+        role_id: str | None = None,
+        password: str | None = None,
+        password_hash: str | None = None,
     ) -> None:
         super().__init__(full_name=full_name, phone=phone, email=email, person_id=person_id)
         if not badge_number or not badge_number.strip():
             raise ValidationError("Officer badge number is required.")
         self.badge_number = badge_number.strip().upper()
         self.rank = rank.strip() or "Inspector"
-        self.department_id = department_id.strip()
+        self.department_id = department_id.strip().upper()
         self.specialization = specialization.strip()
         self.active = bool(active)
+
+        inferred_role = role_id or self._infer_role_from_department(self.department_id)
+        normalized_role = inferred_role.strip().upper()
+        if normalized_role not in self.VALID_ROLES:
+            raise ValidationError(f"Invalid officer role '{inferred_role}'.")
+        self.role_id = normalized_role
+
+        if password_hash:
+            self._password_hash = password_hash
+        elif password:
+            self._password_hash = hash_password(password)
+        else:
+            self._password_hash = hash_password("officer123")
+
+    @staticmethod
+    def _infer_role_from_department(department_id: str) -> str:
+        if department_id == "DEPT-FORENSIC":
+            return "FORENSICS"
+        if department_id == "DEPT-VERIF":
+            return "VERIFICATION_OFFICER"
+        if department_id == "ALL":
+            return "COMMISSIONER"
+        return "INVESTIGATOR"
+
+    @property
+    def password_hash(self) -> str:
+        """Read-only hash accessor for repository persistence."""
+        return self._password_hash
+
+    def set_password(self, new_password: str) -> None:
+        self._password_hash = hash_password(new_password)
+
+    def verify_password(self, password: str) -> bool:
+        return verify_password_hash(password, self._password_hash)
 
     def get_role(self) -> str:
         return "OFFICER"
@@ -47,6 +110,7 @@ class Officer(Person):
                 "department_id": self.department_id,
                 "specialization": self.specialization,
                 "active": self.active,
+                "role_id": self.role_id,
             }
         )
         return data

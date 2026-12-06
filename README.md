@@ -6,9 +6,21 @@ A Python **Object-Oriented Programming (OOP)** college project delivering **one 
 
 ## Key Capabilities
 
+- **Dedicated Officer Login & Separate Workspaces**: Every officer signs in at `/login` with their badge number and PBKDF2-HMAC-SHA256 hashed password (`Officer.verify_password()`) and lands on **My Officer Desk** showing their directly assigned cases, department queue, and incoming inter-department tasks.
 - **Crime Cases Tracker**: Track standard crimes (`CrimeCase`), cyber frauds (`CyberCrimeCase`), and missing persons (`MissingPersonCase`) with FIR numbers, suspects, SLA timers, and polymorphic checklists.
 - **Police Verification Desk**: Manage Passport (`PassportVerification`), Employment (`EmploymentVerification`), Arms License (`ArmsLicenseVerification`), Tenant, and Character verifications with real-time Identity / Address / Criminal-Hit screening.
-- **Role-Based Access Control (RBAC)**: Switch live between *Commissioner*, *Crime & Cyber Investigator*, *Forensics Lab Lead*, and *Verification Officer* policies enforced at the service/API boundary.
+- **Server-Enforced Role-Based Access Control (RBAC)**: Each logged-in officer's `role_id` (*Commissioner*, *Investigator*, *Forensics*, or *Verification Officer*) enforces department permissions via `PermissionPolicy` at the service & API layer.
+
+### Demo Officer Login Credentials
+
+| Officer | Badge Number | Password | Department | RBAC Role |
+|---|---|---|---|---|
+| Comm. Meera Deshpande | `CMD-0001` | `command123` | Central Command HQ | `COMMISSIONER` |
+| Insp. Aarav Sharma | `POL-1042` | `officer123` | Crime Investigation Branch | `INVESTIGATOR` |
+| SI Meera Nair | `POL-2088` | `officer123` | Cyber Crime & Digital Forensics | `INVESTIGATOR` |
+| Insp. Vikram Rathore | `POL-3115` | `officer123` | Police Verification & Clearance Unit | `VERIFICATION_OFFICER` |
+| Dr. Kavita Rao | `LAB-4012` | `officer123` | State Forensics & Ballistics Lab | `FORENSICS` |
+| SI Rohan Deshmukh | `POL-5091` | `officer123` | Missing Persons & Special Victims | `INVESTIGATOR` |
 - **Automated Cross-Registry Matcher**: Automatically flags verification applicants whose name, phone, or ID matches suspects or flagged records in the crime registry.
 - **Tamper-Evident SHA-256 Chain**: Both Evidence Chain-of-Custody logs and System Audit Logs are cryptographically hash-chained with one-click integrity verification.
 - **Printable Official Documents**: Generate printable **Police Clearance Certificates (PCC)** and **FIR Investigation Dossiers** with SHA-256 document verification codes.

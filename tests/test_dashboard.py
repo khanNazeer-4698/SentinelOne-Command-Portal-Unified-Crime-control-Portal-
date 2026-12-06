@@ -1,4 +1,4 @@
-"""Unit & integration tests for OOP domain models, patterns, RBAC, matcher, hash-chaining, and Flask API."""
+"""Unit & integration tests for OOP domain models, officer auth, workspaces, RBAC, and Flask API."""
 
 from __future__ import annotations
 
@@ -6,6 +6,7 @@ import json
 import unittest
 
 from src.exceptions import (
+    AuthenticationError,
     DepartmentAccessError,
     InvalidTransitionError,
     RecordNotFoundError,
@@ -25,13 +26,16 @@ from src.web.app import create_app
 
 
 class TestOOPModels(unittest.TestCase):
-    def test_person_polymorphism_and_validation(self) -> None:
-        officer = Officer("Insp. Neha", "POL-901", "Inspector", "DEPT-CRIME", "Homicide")
+    def test_person_polymorphism_and_officer_credentials(self) -> None:
+        officer = Officer("Insp. Neha", "POL-901", "Inspector", "DEPT-CRIME", "Homicide", password="secret99")
         citizen = Citizen("Rahul Sen", national_id="ID-55", citizen_type="COMPLAINANT")
         suspect = Suspect("Vikram X", alias="Vicky", custody_status="AT_LARGE", risk_level="HIGH")
 
         self.assertEqual(officer.get_role(), "OFFICER")
         self.assertIn("POL-901", officer.get_role_summary())
+        self.assertTrue(officer.verify_password("secret99"))
+        self.assertFalse(officer.verify_password("wrong"))
+        self.assertNotIn("password_hash", officer.to_dict())
         self.assertEqual(citizen.get_role(), "COMPLAINANT")
         self.assertIn("Vicky", suspect.get_role_summary())
 
@@ -100,6 +104,22 @@ class TestServiceAndPatterns(unittest.TestCase):
     def tearDown(self) -> None:
         self.repo.close()
 
+    def test_officer_authentication_and_separate_workspaces(self) -> None:
+        with self.assertRaises(AuthenticationError):
+            self.service.authenticate_officer("POL-1042", "wrongpass")
+
+        crime_off = self.service.authenticate_officer("POL-1042", "officer123")
+        verif_off = self.service.authenticate_officer("POL-3115", "officer123")
+        forensic_off = self.service.authenticate_officer("LAB-4012", "officer123")
+
+        ws_crime = self.service.get_officer_workspace(crime_off.person_id)
+        ws_verif = self.service.get_officer_workspace(verif_off.person_id)
+        ws_forensic = self.service.get_officer_workspace(forensic_off.person_id)
+
+        self.assertTrue(all(r["department_id"] == "DEPT-CRIME" for r in ws_crime["department_records"]))
+        self.assertTrue(all(r["department_id"] == "DEPT-VERIF" for r in ws_verif["department_records"]))
+        self.assertGreaterEqual(len(ws_forensic["department_tasks"]), 1)
+
     def test_seeded_overview_and_priority_sorting(self) -> None:
         overview = self.service.get_dashboard_overview()
         self.assertGreaterEqual(overview["kpis"]["total_records"], 6)
@@ -137,7 +157,6 @@ class TestServiceAndPatterns(unittest.TestCase):
         self.assertTrue(integrity["valid"])
         self.assertEqual(integrity["entries_checked"], 2)
 
-        # Simulate tampering with a stored entry and verify detection
         updated_ev = self.repo.get_evidence(ev.evidence_id)
         assert updated_ev is not None
         updated_ev._custody_log[0]["handler"] = "Tampered Actor"
@@ -146,7 +165,6 @@ class TestServiceAndPatterns(unittest.TestCase):
         self.assertIn("tampering detected", tampered_check["reason"])
 
     def test_auto_cross_registry_matcher_flags_verification(self) -> None:
-        # Existing seeded suspect in CRM-202603 is "Unknown Masked Trio"; add a named suspect
         self.service.add_suspect_to_case("CRM-202603", name="Rohan Mehta", alias="Rohan M")
         verif = self.service.create_record(
             {
@@ -209,31 +227,81 @@ class TestFlaskAPI(unittest.TestCase):
     def tearDown(self) -> None:
         self.app.config["REPO"].close()
 
-    def test_dashboard_rbac_simulator_and_documents(self) -> None:
+    def _login(self, badge: str, password: str) -> dict:
+        res = self.client.post("/api/auth/login", json={"badge_number": badge, "password": password})
+        self.assertEqual(res.status_code, 200)
+        return res.get_json()
+
+    def test_auth_required_and_per_officer_login_isolation(self) -> None:
+        # Unauthenticated browser hits redirect to /login; API returns 401
+        unauth_page = self.client.get("/")
+        self.assertEqual(unauth_page.status_code, 302)
+        self.assertIn("/login", unauth_page.headers["Location"])
+
+        unauth_api = self.client.get("/api/overview")
+        self.assertEqual(unauth_api.status_code, 401)
+
+        login_page = self.client.get("/login")
+        self.assertEqual(login_page.status_code, 200)
+        self.assertIn(b"SentinelOne Command Portal", login_page.data)
+        self.assertNotIn(b"officer123", login_page.data)
+        self.assertNotIn(b"command123", login_page.data)
+        self.assertNotIn(b"POL-1042", login_page.data)
+
+        # Login as Crime Branch Investigator (POL-1042)
+        ws = self._login("POL-1042", "officer123")
+        self.assertEqual(ws["officer"]["role_id"], "INVESTIGATOR")
+        self.assertEqual(ws["workspace"]["department"]["department_id"], "DEPT-CRIME")
+
+        # Investigator cannot approve/screen a Police Verification -> 403
+        forbidden = self.client.post("/api/records/VER-202601/checks", json={"identity_verified": True})
+        self.assertEqual(forbidden.status_code, 403)
+
+        # Logout and login as Verification Officer (POL-3115) -> 200 allowed
+        self.client.post("/api/auth/logout")
+        self._login("POL-3115", "officer123")
+        allowed = self.client.post("/api/records/VER-202601/checks", json={"address_verified": True})
+        self.assertEqual(allowed.status_code, 200)
+        self.assertTrue(allowed.get_json()["address_verified"])
+
+    def test_commissioner_registers_new_officer_who_can_login(self) -> None:
+        self._login("CMD-0001", "command123")
+
+        create_off = self.client.post(
+            "/api/officers",
+            json={
+                "full_name": "SI Priya Nair",
+                "badge_number": "POL-8800",
+                "rank": "Sub-Inspector",
+                "department_id": "DEPT-CYBER",
+                "role_id": "INVESTIGATOR",
+                "password": "priya99",
+                "specialization": "Malware Analysis",
+            },
+        )
+        self.assertEqual(create_off.status_code, 201)
+
+        self.client.post("/api/auth/logout")
+        new_ws = self._login("POL-8800", "priya99")
+        self.assertEqual(new_ws["officer"]["full_name"], "SI Priya Nair")
+        self.assertEqual(new_ws["workspace"]["department"]["department_id"], "DEPT-CYBER")
+
+    def test_simulator_documents_and_integrity_endpoints(self) -> None:
+        self._login("CMD-0001", "command123")
+
         home = self.client.get("/")
         self.assertEqual(home.status_code, 200)
         self.assertIn(b"SentinelOne", home.data)
 
-        # RBAC 403 enforcement via X-Active-Role header
-        forbidden = self.client.post(
-            "/api/records/VER-202601/checks",
-            headers={"X-Active-Role": "INVESTIGATOR"},
-            json={"identity_verified": True},
-        )
-        self.assertEqual(forbidden.status_code, 403)
-
-        # Incident simulator
         sim = self.client.post("/api/simulate-incident")
         self.assertEqual(sim.status_code, 201)
         sim_data = sim.get_json()
         self.assertGreaterEqual(len(sim_data["auto_matches"]), 1)
 
-        # Printable document route
         doc_res = self.client.get(f"/records/{sim_data['record']['record_id']}/document")
         self.assertEqual(doc_res.status_code, 200)
         self.assertIn(b"First Information Report", doc_res.data)
 
-        # Audit & Evidence integrity verification endpoints
         audit_res = self.client.get("/api/audit/verify")
         self.assertEqual(audit_res.status_code, 200)
         self.assertTrue(audit_res.get_json()["valid"])
@@ -242,7 +310,6 @@ class TestFlaskAPI(unittest.TestCase):
         self.assertEqual(ev_res.status_code, 200)
         self.assertTrue(ev_res.get_json()["valid"])
 
-        # Export
         export_res = self.client.get("/api/export/csv")
         self.assertEqual(export_res.status_code, 200)
         self.assertIn("text/csv", export_res.content_type)

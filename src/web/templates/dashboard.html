@@ -18,14 +18,23 @@
         </div>
       </div>
 
-      <div class="sidebar-section role-box">
-        <div class="sidebar-label">Active RBAC Role (Policy Pattern)</div>
-        <select id="activeRoleSelect" class="select-input"></select>
-        <div id="rolePolicySummary" class="muted-small"></div>
+      <!-- Authenticated Officer Card -->
+      <div class="sidebar-section role-box" id="officerIdentityCard">
+        <div class="workload-top">
+          <span id="currentOfficerName">Loading...</span>
+          <span class="badge badge-info" id="currentOfficerBadge">--</span>
+        </div>
+        <div class="muted-small" id="currentOfficerDept">--</div>
+        <div style="margin-top:4px;">
+          <span class="badge badge-warn" id="currentOfficerRole">--</span>
+        </div>
+        <div id="rolePolicySummary" class="muted-small" style="margin-top:4px;"></div>
+        <a href="/logout" class="btn btn-ghost btn-sm" style="margin-top:6px;text-align:center;text-decoration:none;">Switch Officer / Sign Out</a>
       </div>
 
       <nav class="nav-menu" aria-label="Primary Views">
-        <button class="nav-item active" data-view="overview">Command Overview</button>
+        <button class="nav-item active" data-view="mydesk">My Officer Desk</button>
+        <button class="nav-item" data-view="overview">Command Overview</button>
         <button class="nav-item" data-view="crimes">Crime Cases Tracker</button>
         <button class="nav-item" data-view="verifications">Police Verification Desk</button>
         <button class="nav-item" data-view="tasks">Inter-Department Hub</button>
@@ -52,7 +61,7 @@
 
       <div class="sidebar-footer">
         <span class="oop-pill">Python OOP Architecture</span>
-        <span class="muted-small">ABC • Policy • Spec • Template • SHA-256</span>
+        <span class="muted-small">Auth • RBAC • Spec • Template • SHA-256</span>
       </div>
     </aside>
 
@@ -60,8 +69,8 @@
     <main class="main-content">
       <header class="topbar">
         <div>
-          <h1 id="viewTitle">Command Overview</h1>
-          <p id="viewSubtitle" class="muted">Unified operational picture across crime investigation, police verification &amp; specialist units</p>
+          <h1 id="viewTitle">My Officer Desk</h1>
+          <p id="viewSubtitle" class="muted">Personalized workspace for your assigned cases, department queue, and unit tasks</p>
         </div>
         <div class="topbar-actions">
           <input id="globalSearch" type="search" class="search-input" placeholder="Search FIR, Case ID, Applicant, Location...">
@@ -74,8 +83,67 @@
       <!-- KPI Row -->
       <section class="kpi-grid" id="kpiGrid"></section>
 
+      <!-- View: My Officer Desk -->
+      <section class="view-panel active" id="view-mydesk">
+        <div class="card" style="margin-bottom:18px;" id="myDeskBanner"></div>
+
+        <div class="split-grid">
+          <div class="card">
+            <div class="card-header">
+              <h2>Assigned Directly To Me</h2>
+              <span class="badge badge-info" id="myAssignedCountBadge">0</span>
+            </div>
+            <div class="table-wrap">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th>ID / Type</th>
+                    <th>Title &amp; Location</th>
+                    <th>Status</th>
+                    <th>SLA Timer</th>
+                    <th>Urgency</th>
+                    <th>Action</th>
+                  </tr>
+                </thead>
+                <tbody id="myAssignedBody"></tbody>
+              </table>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-header">
+              <h2>My Department Inter-Unit Tasks</h2>
+              <span class="badge badge-warn" id="myDeptTaskBadge">0</span>
+            </div>
+            <div id="myDeptTasksList" class="workload-list"></div>
+          </div>
+        </div>
+
+        <div class="card" style="margin-top:18px;">
+          <div class="card-header">
+            <h2 id="myDeptQueueTitle">My Department Workload</h2>
+          </div>
+          <div class="table-wrap">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>ID / Subclass</th>
+                  <th>Title</th>
+                  <th>Assigned Officer</th>
+                  <th>Status</th>
+                  <th>SLA Timer</th>
+                  <th>Urgency</th>
+                  <th>Action</th>
+                </tr>
+              </thead>
+              <tbody id="myDeptRecordsBody"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
       <!-- View: Overview -->
-      <section class="view-panel active" id="view-overview">
+      <section class="view-panel" id="view-overview">
         <div class="charts-grid">
           <div class="card">
             <div class="card-header">
@@ -252,7 +320,7 @@
           </div>
           <div class="card">
             <div class="card-header">
-              <h2>Officer Roster</h2>
+              <h2>Officer Roster &amp; Login Badges</h2>
               <button class="btn btn-primary btn-sm" id="btnOpenOfficerModal">+ Register Officer</button>
             </div>
             <div class="table-wrap">
@@ -262,7 +330,7 @@
                     <th>Badge</th>
                     <th>Name &amp; Rank</th>
                     <th>Department</th>
-                    <th>Specialization</th>
+                    <th>RBAC Role</th>
                   </tr>
                 </thead>
                 <tbody id="officersTableBody"></tbody>
@@ -509,14 +577,14 @@
   <div id="officerModal" class="modal hidden">
     <div class="modal-card">
       <div class="modal-header">
-        <h3>Register Department Officer</h3>
+        <h3>Register Officer Login Account</h3>
         <button class="btn-close" data-close-modal="officerModal">&times;</button>
       </div>
       <form id="officerForm" class="form-grid">
         <label>Full Name
           <input type="text" name="full_name" required placeholder="e.g., SI Arjun Verma">
         </label>
-        <label>Badge Number
+        <label>Badge Number (Login ID)
           <input type="text" name="badge_number" required placeholder="e.g., POL-7721">
         </label>
         <label>Rank
@@ -524,6 +592,17 @@
         </label>
         <label>Department
           <select name="department_id" id="officerDeptSelect" required></select>
+        </label>
+        <label>RBAC Role
+          <select name="role_id" required>
+            <option value="INVESTIGATOR">INVESTIGATOR</option>
+            <option value="VERIFICATION_OFFICER">VERIFICATION_OFFICER</option>
+            <option value="FORENSICS">FORENSICS</option>
+            <option value="COMMISSIONER">COMMISSIONER</option>
+          </select>
+        </label>
+        <label>Login Password
+          <input type="password" name="password" required minlength="4" placeholder="Set initial password (min 4 chars)">
         </label>
         <label class="full">Specialization
           <input type="text" name="specialization" placeholder="e.g., Ballistics, Cyber Forensics, Field Verification">

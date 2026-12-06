@@ -33,6 +33,9 @@ class BaseRepository(ABC):
     def get_officer(self, officer_id: str) -> Officer | None: ...
 
     @abstractmethod
+    def get_officer_by_badge(self, badge_number: str) -> Officer | None: ...
+
+    @abstractmethod
     def save_record(self, record: TrackableRecord) -> None: ...
 
     @abstractmethod

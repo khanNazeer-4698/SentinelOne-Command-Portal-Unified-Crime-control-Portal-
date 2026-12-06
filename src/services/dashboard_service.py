@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import Any
 import uuid
 
-from src.exceptions import RecordNotFoundError, ValidationError
+from src.exceptions import AuthenticationError, RecordNotFoundError, ValidationError
 from src.models.base import TrackableRecord
 from src.models.crime_case import CrimeCase
 from src.models.department import Department, InterDepartmentTask
@@ -50,6 +50,30 @@ class CommandCenterService:
         self._event_bus.subscribe(self._alert_observer)
         if seed_demo and not self._repo.list_departments():
             self.seed_sample_data()
+        elif seed_demo and not self._repo.get_officer_by_badge("CMD-0001"):
+            if not self._repo.get_department("DEPT-CMD"):
+                self._repo.save_department(
+                    Department(
+                        "DEPT-CMD",
+                        "Central Command Headquarters",
+                        "HQ",
+                        "Police Commissioner",
+                        "Ext-001",
+                        "Unified executive command overseeing all policing and verification departments.",
+                    )
+                )
+            self._repo.save_officer(
+                Officer(
+                    "Comm. Meera Deshpande",
+                    "CMD-0001",
+                    "Commissioner",
+                    "DEPT-CMD",
+                    "Unified Command",
+                    person_id="OFF-000",
+                    role_id="COMMISSIONER",
+                    password="command123",
+                )
+            )
 
     def _require_record(self, record_id: str) -> TrackableRecord:
         record = self._repo.get_record(record_id)
@@ -69,7 +93,67 @@ class CommandCenterService:
             raise RecordNotFoundError("Officer", officer_id)
         return officer
 
-    # ---- RBAC Roles ----
+    # ---- Authentication & Personalized Officer Workspaces ----
+
+    def authenticate_officer(self, badge_number: str, password: str) -> Officer:
+        officer = self._repo.get_officer_by_badge((badge_number or "").strip())
+        if not officer or not officer.active or not officer.verify_password(password or ""):
+            raise AuthenticationError("Invalid badge number or password.")
+        self._event_bus.publish(
+            DomainEvent(
+                event_type="OFFICER_LOGIN",
+                record_id=officer.person_id,
+                department_id=officer.department_id,
+                message=f"{officer.rank} {officer.full_name} signed in ({officer.role_id})",
+                actor=officer.badge_number,
+            )
+        )
+        return officer
+
+    def get_officer_by_id(self, officer_id: str) -> Officer | None:
+        return self._repo.get_officer(officer_id)
+
+    def get_officer_workspace(self, officer_id: str) -> dict[str, Any]:
+        officer = self._require_officer(officer_id)
+        policy = RolePolicyRegistry.get(officer.role_id)
+        dept = self._repo.get_department(officer.department_id)
+        all_records = self.list_records(sort_by_urgency=True)
+        all_tasks = self._repo.list_tasks()
+
+        my_assigned = [r for r in all_records if r.assigned_officer_id == officer.person_id]
+        if officer.role_id == "COMMISSIONER":
+            dept_records = all_records
+            dept_tasks = all_tasks
+        else:
+            dept_records = [r for r in all_records if r.department_id == officer.department_id]
+            dept_tasks = [
+                t
+                for t in all_tasks
+                if t.to_department_id == officer.department_id
+                or t.from_department_id == officer.department_id
+                or t.assigned_officer_id == officer.person_id
+            ]
+
+        my_open = [r for r in my_assigned if not r.is_closed()]
+        dept_open = [r for r in dept_records if not r.is_closed()]
+        pending_tasks = [t for t in dept_tasks if t.status != "COMPLETED"]
+        overdue = [r for r in dept_open if r.get_sla_status()["state"] == "OVERDUE"]
+
+        return {
+            "officer": officer.to_dict(),
+            "policy": policy.to_dict(),
+            "department": dept.to_dict() if dept else {"department_id": officer.department_id, "name": officer.department_id, "code": "UNIT"},
+            "stats": {
+                "my_assigned_open": len(my_open),
+                "my_assigned_total": len(my_assigned),
+                "dept_open_records": len(dept_open),
+                "dept_pending_tasks": len(pending_tasks),
+                "overdue_in_scope": len(overdue),
+            },
+            "my_assigned_records": [r.to_dict() for r in my_assigned],
+            "department_records": [r.to_dict() for r in dept_records],
+            "department_tasks": [t.to_dict() for t in dept_tasks],
+        }
 
     def list_roles(self) -> list[dict[str, Any]]:
         return RolePolicyRegistry.list_policies()
@@ -105,6 +189,8 @@ class CommandCenterService:
             specialization=payload.get("specialization", "General Duty"),
             phone=payload.get("phone", ""),
             email=payload.get("email", ""),
+            role_id=payload.get("role_id") or None,
+            password=payload.get("password") or "officer123",
         )
         self._repo.save_officer(officer)
         return officer
@@ -620,6 +706,8 @@ class CommandCenterService:
 
     def seed_sample_data(self) -> None:
         departments = [
+            Department("DEPT-CMD", "Central Command Headquarters", "HQ", "Police Commissioner", "Ext-001",
+                       "Unified executive command overseeing all policing and verification departments."),
             Department("DEPT-CRIME", "Crime Investigation Branch", "CIB", "Deputy Commissioner (Crime)", "Ext-101",
                        "Handles major felonies, robbery, assault, and street crime investigations."),
             Department("DEPT-CYBER", "Cyber Crime & Digital Forensics", "CCDF", "Superintendent (Cyber)", "Ext-204",
@@ -635,11 +723,12 @@ class CommandCenterService:
             self._repo.save_department(d)
 
         officers = [
-            Officer("Insp. Aarav Sharma", "POL-1042", "Inspector", "DEPT-CRIME", "Homicide & Robbery", person_id="OFF-001"),
-            Officer("SI Meera Nair", "POL-2088", "Sub-Inspector", "DEPT-CYBER", "Financial Forensics", person_id="OFF-002"),
-            Officer("Insp. Vikram Rathore", "POL-3115", "Inspector", "DEPT-VERIF", "Passport & Arms Clearance", person_id="OFF-003"),
-            Officer("Dr. Kavita Rao", "LAB-4012", "Forensic Lead", "DEPT-FORENSIC", "DNA & Digital Imaging", person_id="OFF-004"),
-            Officer("SI Rohan Deshmukh", "POL-5091", "Sub-Inspector", "DEPT-MISSING", "Juvenile & Missing Persons", person_id="OFF-005"),
+            Officer("Comm. Meera Deshpande", "CMD-0001", "Commissioner", "DEPT-CMD", "Unified Command", person_id="OFF-000", role_id="COMMISSIONER", password="command123"),
+            Officer("Insp. Aarav Sharma", "POL-1042", "Inspector", "DEPT-CRIME", "Homicide & Robbery", person_id="OFF-001", role_id="INVESTIGATOR", password="officer123"),
+            Officer("SI Meera Nair", "POL-2088", "Sub-Inspector", "DEPT-CYBER", "Financial Forensics", person_id="OFF-002", role_id="INVESTIGATOR", password="officer123"),
+            Officer("Insp. Vikram Rathore", "POL-3115", "Inspector", "DEPT-VERIF", "Passport & Arms Clearance", person_id="OFF-003", role_id="VERIFICATION_OFFICER", password="officer123"),
+            Officer("Dr. Kavita Rao", "LAB-4012", "Forensic Lead", "DEPT-FORENSIC", "DNA & Digital Imaging", person_id="OFF-004", role_id="FORENSICS", password="officer123"),
+            Officer("SI Rohan Deshmukh", "POL-5091", "Sub-Inspector", "DEPT-MISSING", "Juvenile & Missing Persons", person_id="OFF-005", role_id="INVESTIGATOR", password="officer123"),
         ]
         for o in officers:
             self._repo.save_officer(o)

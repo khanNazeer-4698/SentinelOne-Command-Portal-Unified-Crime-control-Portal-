@@ -1,0 +1,48 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Officer Sign-In — SentinelOne Police Command</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/styles.css') }}">
+</head>
+<body class="login-body">
+  <div class="login-shell single">
+    <div class="login-card">
+      <div class="brand" style="border-bottom:none;padding-bottom:0;">
+        <div class="brand-badge">S1</div>
+        <div>
+          <div class="brand-title">SentinelOne Command Portal</div>
+          <div class="brand-sub">Authorized Department &amp; Officer Sign-In</div>
+        </div>
+      </div>
+
+      <p class="muted" style="margin-top:12px;">
+        Sign in with your assigned badge number and private password to access your department desk, active cases, and RBAC-authorized tools.
+      </p>
+
+      {% if error %}
+      <div class="alert-item" style="margin-top:14px;background:rgba(239,68,68,0.12);">
+        <strong>Authentication Failed</strong>
+        <div class="muted-small">{{ error }}</div>
+      </div>
+      {% endif %}
+
+      <form method="POST" action="/login" class="login-form" id="loginForm">
+        <label>Badge Number
+          <input type="text" name="badge_number" id="badgeInput" required placeholder="Enter department badge number" autocomplete="username">
+        </label>
+        <label>Password
+          <input type="password" name="password" id="passwordInput" required placeholder="Enter your password" autocomplete="current-password">
+        </label>
+        <button type="submit" class="btn btn-primary" style="width:100%;padding:11px;">Sign In to Officer Desk</button>
+      </form>
+
+      <div class="login-security-note">
+        <span class="badge badge-success">PBKDF2-HMAC-SHA256</span>
+        <span class="muted-small">Session-protected &amp; RBAC enforced. Contact Central Command HQ for credential provisioning or password resets.</span>
+      </div>
+    </div>
+  </div>
+</body>
+</html>

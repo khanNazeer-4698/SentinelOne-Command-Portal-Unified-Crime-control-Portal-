@@ -51,3 +51,10 @@ class DepartmentAccessError(DashboardError):
 
     def __init__(self, message: str) -> None:
         super().__init__(message, code="DEPARTMENT_ACCESS_ERROR")
+
+
+class AuthenticationError(DashboardError):
+    """Raised when officer login credentials are invalid or session is unauthenticated."""
+
+    def __init__(self, message: str = "Invalid badge number or password.") -> None:
+        super().__init__(message, code="AUTHENTICATION_ERROR")

@@ -1,6 +1,7 @@
 const state = {
-  activeView: "overview",
-  activeRole: "COMMISSIONER",
+  activeView: "mydesk",
+  initialRouted: false,
+  workspace: null,
   roles: [],
   overview: null,
   departments: [],
@@ -11,11 +12,12 @@ const state = {
 };
 
 const VIEW_META = {
+  mydesk: ["My Officer Desk", "Personalized workspace for your assigned cases, department queue, and unit tasks"],
   overview: ["Command Overview", "Unified operational picture across crime investigation, police verification & specialist units"],
   crimes: ["Crime Cases Tracker", "Polymorphic CrimeCase, CyberCrimeCase & MissingPersonCase tracking with SHA-256 chain-of-custody"],
   verifications: ["Police Verification Desk", "Background screening with automated cross-registry suspect matching"],
   tasks: ["Inter-Department Hub", "Cross-unit coordination tickets (Forensics, Cyber Cell, Crime Branch, Verification)"],
-  departments: ["Departments & Officers", "Organizational units, caseload metrics, and registered personnel"],
+  departments: ["Departments & Officers", "Organizational units, caseload metrics, and registered officer login badges"],
   audit: ["Audit & Integrity Chain", "Tamper-evident SHA-256 hash-chained Observer event trail"],
   oop: ["Live OOP Architecture Inspector", "Runtime Python MRO, polymorphism, RBAC policies & design pattern explorer"],
 };
@@ -23,23 +25,26 @@ const VIEW_META = {
 const CHART_COLORS = ["#3b82f6", "#10b981", "#f59e0b", "#ef4444", "#8b5cf6", "#06b6d4", "#ec4899"];
 
 const OOP_PATTERNS_CATALOG = [
+  ["Officer Session Auth", "src/models/people.py • src/web/app.py", "Officer encapsulates PBKDF2-HMAC-SHA256 password verification and maps each badge login to its department & RBAC role."],
   ["Abstraction (ABC)", "src/models/base.py • src/repositories/base_repo.py", "TrackableRecord, Person, BaseRepository, PermissionPolicy, MatchRule & DocumentTemplate enforce clean contracts."],
   ["Inheritance & Polymorphism", "src/models/crime_case.py • verification.py", "CyberCrimeCase, MissingPersonCase, PassportVerification & ArmsLicenseVerification override urgency, SLA & SOP checklists."],
   ["Encapsulation & State Machine", "TrackableRecord.transition_status()", "Private _status & _timeline protected via @property; invalid jumps raise InvalidTransitionError."],
-  ["Policy Pattern (RBAC)", "src/patterns/policy.py", "Commissioner, Investigator, Forensics & VerificationOfficer policies restrict actions with DepartmentAccessError (HTTP 403)."],
+  ["Policy Pattern (RBAC)", "src/patterns/policy.py", "Server-enforced Commissioner, Investigator, Forensics & VerificationOfficer policies restrict actions (HTTP 403)."],
   ["Specification Pattern (Auto-Matcher)", "src/patterns/matcher.py", "SuspectNameMatchRule, PhoneMatchRule & IdNumberMatchRule automatically cross-flag suspects against applicants."],
   ["Template Method Pattern", "src/patterns/document_template.py", "ClearanceCertificateTemplate (PCC) & FIRDossierTemplate render printable official records with verification codes."],
   ["Observer & Hash Chaining", "src/patterns/observer.py • evidence.py", "EventBus emits real-time alerts; Evidence custody & Audit logs are SHA-256 hash-chained against tampering."],
-  ["Factory, Strategy & Repository", "factory.py • exporter.py • sqlite_repo.py", "RecordFactory builds subclasses; ReportExporter switches CSV/JSON/TXT; SQLiteRepository isolates DB persistence."],
 ];
 
 async function api(url, options = {}) {
   const headers = {
     "Content-Type": "application/json",
-    "X-Active-Role": state.activeRole,
     ...(options.headers || {}),
   };
   const res = await fetch(url, { ...options, headers });
+  if (res.status === 401) {
+    window.location.href = "/login";
+    throw new Error("Session expired. Redirecting to login...");
+  }
   const data = await res.json();
   if (!res.ok) {
     throw new Error(data.error || "Request failed");
@@ -99,6 +104,17 @@ function deptName(deptId) {
   return found ? found.code : deptId;
 }
 
+function switchView(view) {
+  state.activeView = view;
+  document.querySelectorAll(".nav-item").forEach((b) => {
+    b.classList.toggle("active", b.dataset.view === view);
+  });
+  document.querySelectorAll(".view-panel").forEach((p) => p.classList.remove("active"));
+  document.getElementById(`view-${view}`).classList.add("active");
+  document.getElementById("viewTitle").textContent = VIEW_META[view][0];
+  document.getElementById("viewSubtitle").textContent = VIEW_META[view][1];
+}
+
 async function refreshAll() {
   const deptFilter = document.getElementById("globalDeptFilter").value;
   const search = document.getElementById("globalSearch").value.trim();
@@ -107,7 +123,8 @@ async function refreshAll() {
   if (deptFilter) params.set("department_id", deptFilter);
   if (search) params.set("search", search);
 
-  const [overview, departments, officers, records, tasks] = await Promise.all([
+  const [workspace, overview, departments, officers, records, tasks] = await Promise.all([
+    api("/api/my-workspace"),
     api("/api/overview"),
     api("/api/departments"),
     api("/api/officers"),
@@ -115,6 +132,7 @@ async function refreshAll() {
     api(`/api/tasks${deptFilter ? `?department_id=${encodeURIComponent(deptFilter)}` : ""}`),
   ]);
 
+  state.workspace = workspace;
   state.overview = overview;
   state.roles = overview.roles || [];
   state.departments = departments;
@@ -122,8 +140,19 @@ async function refreshAll() {
   state.records = records;
   state.tasks = tasks;
 
+  if (!state.initialRouted) {
+    state.initialRouted = true;
+    if (workspace.officer.role_id === "COMMISSIONER") {
+      switchView("overview");
+    } else {
+      switchView("mydesk");
+    }
+  }
+
+  renderOfficerIdentity();
   populateSelects();
   renderKPIs();
+  renderMyDesk();
   renderCharts();
   renderOverview();
   renderCrimes();
@@ -134,19 +163,19 @@ async function refreshAll() {
   await renderOOPInspector();
 }
 
-function populateSelects() {
-  const roleSel = document.getElementById("activeRoleSelect");
-  if (state.roles.length && roleSel.options.length === 0) {
-    roleSel.innerHTML = state.roles
-      .map((r) => `<option value="${r.role_id}">${escapeHtml(r.display_name)}</option>`)
-      .join("");
-    roleSel.value = state.activeRole;
-  }
-  const activePolicy = state.roles.find((r) => r.role_id === state.activeRole);
-  if (activePolicy) {
-    document.getElementById("rolePolicySummary").textContent = activePolicy.summary;
-  }
+function renderOfficerIdentity() {
+  const off = state.workspace.officer;
+  const dept = state.workspace.department;
+  const policy = state.workspace.policy;
 
+  document.getElementById("currentOfficerName").textContent = off.full_name;
+  document.getElementById("currentOfficerBadge").textContent = off.badge_number;
+  document.getElementById("currentOfficerDept").textContent = `${off.rank} • ${dept.name}`;
+  document.getElementById("currentOfficerRole").textContent = policy.display_name;
+  document.getElementById("rolePolicySummary").textContent = policy.summary;
+}
+
+function populateSelects() {
   const globalDept = document.getElementById("globalDeptFilter");
   const currentGlobal = globalDept.value;
   globalDept.innerHTML =
@@ -184,15 +213,28 @@ function populateSelects() {
 }
 
 function renderKPIs() {
+  const ws = state.workspace;
   const k = state.overview.kpis;
-  const items = [
-    ["Open Crime Cases", k.open_crime_cases, `${k.solved_crime_cases} solved total`],
-    ["Pending Verifications", k.pending_verifications, `${k.approved_verifications} approved clearances`],
-    ["High-Urgency Queue", k.high_urgency_queue, "Score >= 80 requiring priority"],
-    ["Flagged Verifications", k.flagged_verifications, "Criminal registry hit / match"],
-    ["Inter-Dept Tasks", k.pending_inter_dept_tasks, "Active cross-unit requests"],
-    ["Active Officers", k.active_officers, `${state.departments.length} departments connected`],
-  ];
+  const isCmd = ws.officer.role_id === "COMMISSIONER";
+
+  const items = isCmd
+    ? [
+        ["Open Crime Cases", k.open_crime_cases, `${k.solved_crime_cases} solved total`],
+        ["Pending Verifications", k.pending_verifications, `${k.approved_verifications} approved clearances`],
+        ["High-Urgency Queue", k.high_urgency_queue, "Score >= 80 requiring priority"],
+        ["Flagged Verifications", k.flagged_verifications, "Criminal registry hit / match"],
+        ["Inter-Dept Tasks", k.pending_inter_dept_tasks, "Active cross-unit requests"],
+        ["Active Officers", k.active_officers, `${state.departments.length} departments connected`],
+      ]
+    : [
+        ["My Assigned Open", ws.stats.my_assigned_open, `${ws.stats.my_assigned_total} total assigned to me`],
+        ["My Department Open", ws.stats.dept_open_records, `${ws.department.name}`],
+        ["Unit Pending Tasks", ws.stats.dept_pending_tasks, "Incoming / active cross-dept tickets"],
+        ["Overdue in Scope", ws.stats.overdue_in_scope, "Past target SLA deadline"],
+        ["System High-Urgency", k.high_urgency_queue, "Command-wide critical queue"],
+        ["Flagged Verifications", k.flagged_verifications, "Auto-matched criminal hits"],
+      ];
+
   document.getElementById("kpiGrid").innerHTML = items
     .map(
       ([label, val, sub]) => `
@@ -205,17 +247,101 @@ function renderKPIs() {
     .join("");
 }
 
+function renderMyDesk() {
+  const ws = state.workspace;
+  const off = ws.officer;
+  const dept = ws.department;
+  const policy = ws.policy;
+
+  document.getElementById("myDeskBanner").innerHTML = `
+    <div class="workload-top">
+      <div>
+        <strong>Welcome, ${escapeHtml(off.full_name)}</strong> (${escapeHtml(off.badge_number)})
+        <div class="muted-small">${escapeHtml(dept.name)} • ${escapeHtml(off.specialization)}</div>
+      </div>
+      <span class="badge badge-info">${escapeHtml(policy.display_name)}</span>
+    </div>
+    <div class="muted-small" style="margin-top:6px;">
+      <strong>Active Access Scope:</strong> ${escapeHtml(policy.summary)}
+    </div>
+  `;
+
+  const assigned = ws.my_assigned_records || [];
+  document.getElementById("myAssignedCountBadge").textContent = `${assigned.length} records`;
+  document.getElementById("myAssignedBody").innerHTML = assigned.length
+    ? assigned
+        .map(
+          (r) => `
+      <tr>
+        <td><strong>${r.record_id}</strong><br><span class="muted-small">${r.record_type}</span></td>
+        <td><strong>${escapeHtml(r.title)}</strong><br><span class="muted-small">${escapeHtml(r.location || "No location")}</span></td>
+        <td>${statusBadge(r.status)}</td>
+        <td>${slaBadge(r.sla_status)}</td>
+        <td>${urgencyCell(r.urgency_score)}</td>
+        <td><button class="btn btn-primary btn-sm" onclick="openDrawer('${r.record_id}')">Open</button></td>
+      </tr>`
+        )
+        .join("")
+    : `<tr><td colspan="6" class="muted">No records are directly assigned to your badge yet.</td></tr>`;
+
+  const deptTasks = ws.department_tasks || [];
+  document.getElementById("myDeptTaskBadge").textContent = `${deptTasks.length} tasks`;
+  document.getElementById("myDeptTasksList").innerHTML = deptTasks.length
+    ? deptTasks
+        .map(
+          (t) => `
+      <div class="workload-item">
+        <div class="workload-top">
+          <span>${t.task_id}: ${escapeHtml(t.title)}</span>
+          ${statusBadge(t.status)}
+        </div>
+        <div class="muted-small">${deptName(t.from_department_id)} → <strong>${deptName(t.to_department_id)}</strong> • Linked: ${t.record_id}</div>
+        <div class="muted-small" style="margin-top:4px;">${escapeHtml(t.instructions)}</div>
+        <div style="margin-top:8px;display:flex;gap:6px;flex-wrap:wrap;">
+          <button class="btn btn-ghost btn-sm" onclick="openDrawer('${t.record_id}')">View Case</button>
+          ${t.allowed_next_statuses
+            .map(
+              (st) => `<button class="btn btn-primary btn-sm" onclick="advanceTask('${t.task_id}','${st}')">${st}</button>`
+            )
+            .join("")}
+        </div>
+      </div>`
+        )
+        .join("")
+    : `<div class="muted-small">No cross-department tasks in your unit's queue.</div>`;
+
+  document.getElementById("myDeptQueueTitle").textContent =
+    off.role_id === "COMMISSIONER" ? "All Departments Command Queue" : `${dept.name} — Unit Queue`;
+
+  const deptRecords = ws.department_records || [];
+  document.getElementById("myDeptRecordsBody").innerHTML = deptRecords.length
+    ? deptRecords
+        .map(
+          (r) => `
+      <tr>
+        <td><strong>${r.record_id}</strong><br><span class="muted-small">${r.record_type}</span></td>
+        <td><strong>${escapeHtml(r.title)}</strong><br><span class="muted-small">${escapeHtml(r.location || "N/A")}</span></td>
+        <td>${escapeHtml(officerName(r.assigned_officer_id))}</td>
+        <td>${statusBadge(r.status)}</td>
+        <td>${slaBadge(r.sla_status)}</td>
+        <td>${urgencyCell(r.urgency_score)}</td>
+        <td><button class="btn btn-primary btn-sm" onclick="openDrawer('${r.record_id}')">Manage</button></td>
+      </tr>`
+        )
+        .join("")
+    : `<tr><td colspan="7" class="muted">No records currently in your department.</td></tr>`;
+}
+
 function renderCharts() {
   const subBreakdown = state.overview.subclass_breakdown || {};
   const entries = Object.entries(subBreakdown);
   const total = entries.reduce((acc, [, v]) => acc + v, 0) || 1;
 
-  // Build SVG Donut
   const radius = 52;
   const circumference = 2 * Math.PI * radius;
   let offset = 0;
   const segments = entries
-    .map(([label, val], idx) => {
+    .map(([, val], idx) => {
       const len = (val / total) * circumference;
       const color = CHART_COLORS[idx % CHART_COLORS.length];
       const seg = `<circle cx="70" cy="70" r="${radius}" fill="transparent" stroke="${color}" stroke-width="18" stroke-dasharray="${len} ${circumference - len}" stroke-dashoffset="-${offset}" />`;
@@ -239,16 +365,15 @@ function renderCharts() {
     <div class="legend-list">${legend}</div>
   `;
 
-  // SLA Badge Summary
   const sla = state.overview.sla_summary || {};
   const slaBadgeEl = document.getElementById("slaBadgeSummary");
   slaBadgeEl.textContent = `On Track: ${sla.ON_TRACK || 0} • At Risk: ${sla.AT_RISK || 0} • Overdue: ${sla.OVERDUE || 0}`;
   slaBadgeEl.className = `badge ${(sla.OVERDUE || 0) > 0 ? "badge-danger" : "badge-success"}`;
 
-  // Department Bar Chart
   const workload = state.overview.department_workload || [];
   const maxLoad = Math.max(1, ...workload.map((d) => d.open_records + d.incoming_tasks));
-  document.getElementById("deptBarChart").innerHTML = `<div style="width:100%">` +
+  document.getElementById("deptBarChart").innerHTML =
+    `<div style="width:100%">` +
     workload
       .map((d) => {
         const load = d.open_records + d.incoming_tasks;
@@ -420,7 +545,7 @@ function renderDepartments() {
         <td><strong>${escapeHtml(o.badge_number)}</strong></td>
         <td>${escapeHtml(o.full_name)}<br><span class="muted-small">${escapeHtml(o.rank)}</span></td>
         <td>${deptName(o.department_id)}</td>
-        <td>${escapeHtml(o.specialization)}</td>
+        <td><span class="badge badge-warn">${escapeHtml(o.role_id)}</span></td>
       </tr>`
     )
     .join("");
@@ -462,7 +587,7 @@ async function renderOOPInspector() {
   if (!recordId) return;
   const detail = await api(`/api/records/${recordId}`);
   const m = detail.oop_metadata || {};
-  const activePolicy = state.roles.find((r) => r.role_id === state.activeRole) || {};
+  const activePolicy = state.workspace.policy || {};
 
   document.getElementById("oopInspectorBody").innerHTML = `
     <div class="oop-grid">
@@ -484,7 +609,7 @@ async function renderOOPInspector() {
       </div>
 
       <div class="oop-card">
-        <div class="workload-top"><span>Active RBAC Policy Object</span><span class="badge badge-warn">${escapeHtml(activePolicy.role_id || "COMMISSIONER")}</span></div>
+        <div class="workload-top"><span>Session RBAC Policy (${escapeHtml(state.workspace.officer.badge_number)})</span><span class="badge badge-warn">${escapeHtml(activePolicy.role_id || "COMMISSIONER")}</span></div>
         <div class="muted-small" style="margin-top:4px">${escapeHtml(activePolicy.summary || "")}</div>
       </div>
     </div>
@@ -663,7 +788,7 @@ function closeDrawer() {
 
 window.changeRecordStatus = async function (recordId, status) {
   try {
-    await api(`/api/records/${recordId}/status`, { method: "POST", body: JSON.stringify({ status, actor: state.activeRole }) });
+    await api(`/api/records/${recordId}/status`, { method: "POST", body: JSON.stringify({ status }) });
     showToast(`Record ${recordId} transitioned to ${status}`);
     await refreshAll();
     await openDrawer(recordId);
@@ -675,7 +800,7 @@ window.changeRecordStatus = async function (recordId, status) {
 window.assignOfficer = async function (recordId) {
   try {
     const officer_id = document.getElementById("drawerOfficerSelect").value;
-    await api(`/api/records/${recordId}/assign`, { method: "POST", body: JSON.stringify({ officer_id, actor: state.activeRole }) });
+    await api(`/api/records/${recordId}/assign`, { method: "POST", body: JSON.stringify({ officer_id }) });
     showToast("Officer assigned");
     await refreshAll();
     await openDrawer(recordId);
@@ -689,7 +814,7 @@ window.transferDept = async function (recordId) {
     const department_id = document.getElementById("drawerDeptSelect").value;
     await api(`/api/records/${recordId}/transfer`, {
       method: "POST",
-      body: JSON.stringify({ department_id, reason: "Cross-department operational handoff", actor: state.activeRole }),
+      body: JSON.stringify({ department_id, reason: "Cross-department operational handoff" }),
     });
     showToast(`Transferred to ${department_id}`);
     await refreshAll();
@@ -703,7 +828,7 @@ window.addNote = async function (recordId) {
   const note = document.getElementById("noteInput").value.trim();
   if (!note) return;
   try {
-    await api(`/api/records/${recordId}/notes`, { method: "POST", body: JSON.stringify({ actor: state.activeRole, note }) });
+    await api(`/api/records/${recordId}/notes`, { method: "POST", body: JSON.stringify({ note }) });
     showToast("Note logged");
     await openDrawer(recordId);
   } catch (e) {
@@ -731,7 +856,7 @@ window.addEvidence = async function (recordId) {
   try {
     await api(`/api/records/${recordId}/evidence`, {
       method: "POST",
-      body: JSON.stringify({ label, evidence_type, collected_by: state.activeRole }),
+      body: JSON.stringify({ label, evidence_type }),
     });
     showToast("Evidence cataloged with SHA-256 hash");
     await refreshAll();
@@ -752,7 +877,7 @@ window.verifyEvidence = async function (evidenceId) {
 
 window.toggleCheck = async function (recordId, field, value) {
   try {
-    await api(`/api/records/${recordId}/checks`, { method: "POST", body: JSON.stringify({ [field]: value, actor: state.activeRole }) });
+    await api(`/api/records/${recordId}/checks`, { method: "POST", body: JSON.stringify({ [field]: value }) });
     showToast("Verification check updated");
     await refreshAll();
     await openDrawer(recordId);
@@ -765,7 +890,7 @@ window.advanceTask = async function (taskId, status) {
   try {
     await api(`/api/tasks/${taskId}/status`, {
       method: "POST",
-      body: JSON.stringify({ status, resolution_note: `Marked ${status} by ${state.activeRole}`, actor: state.activeRole }),
+      body: JSON.stringify({ status, resolution_note: `Marked ${status} via Command Hub` }),
     });
     showToast(`Task ${taskId} -> ${status}`);
     await refreshAll();
@@ -776,26 +901,7 @@ window.advanceTask = async function (taskId, status) {
 
 function setupEvents() {
   document.querySelectorAll(".nav-item").forEach((btn) => {
-    btn.addEventListener("click", () => {
-      document.querySelectorAll(".nav-item").forEach((b) => b.classList.remove("active"));
-      btn.classList.add("active");
-      const view = btn.dataset.view;
-      state.activeView = view;
-      document.querySelectorAll(".view-panel").forEach((p) => p.classList.remove("active"));
-      document.getElementById(`view-${view}`).classList.add("active");
-      document.getElementById("viewTitle").textContent = VIEW_META[view][0];
-      document.getElementById("viewSubtitle").textContent = VIEW_META[view][1];
-    });
-  });
-
-  document.getElementById("activeRoleSelect").addEventListener("change", async (e) => {
-    state.activeRole = e.target.value;
-    const policy = state.roles.find((r) => r.role_id === state.activeRole);
-    if (policy) {
-      document.getElementById("rolePolicySummary").textContent = policy.summary;
-      showToast(`Active RBAC role switched to ${policy.display_name}`);
-    }
-    await renderOOPInspector();
+    btn.addEventListener("click", () => switchView(btn.dataset.view));
   });
 
   document.getElementById("btnSimulateIncident").addEventListener("click", async () => {
@@ -911,7 +1017,7 @@ function setupEvents() {
       await api("/api/officers", { method: "POST", body: JSON.stringify(payload) });
       e.target.reset();
       document.getElementById("officerModal").classList.add("hidden");
-      showToast("Officer registered");
+      showToast("Officer login account registered! They can now sign in on /login.");
       await refreshAll();
     } catch (err) {
       showToast(err.message, true);

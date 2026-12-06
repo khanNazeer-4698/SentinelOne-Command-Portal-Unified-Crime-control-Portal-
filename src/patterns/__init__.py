@@ -30,6 +30,7 @@ from src.patterns.observer import (
 )
 from src.patterns.policy import (
     CommissionerPolicy,
+    DepartmentHeadPolicy,
     ForensicAnalystPolicy,
     InvestigatorPolicy,
     PermissionPolicy,
