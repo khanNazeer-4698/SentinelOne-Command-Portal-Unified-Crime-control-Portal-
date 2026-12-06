@@ -318,10 +318,13 @@ class CommandCenterService:
         actor: str = "Supervisor",
         note: str = "",
         role_id: str = "COMMISSIONER",
+        officer_id: str = "",
+        officer_dept_id: str | None = None,
     ) -> TrackableRecord:
         policy = RolePolicyRegistry.get(role_id)
         record = self._require_record(record_id)
-        policy.assert_can_transition_record(record, target_status)
+        effective_dept = officer_dept_id if officer_dept_id is not None else record.department_id
+        policy.assert_can_transition_record(record, target_status, officer_id, effective_dept)
         record.transition_status(target_status, actor=actor, note=note)
         self._repo.save_record(record)
         self._event_bus.publish(
@@ -550,12 +553,14 @@ class CommandCenterService:
         resolution_note: str = "",
         actor: str = "Unit Officer",
         role_id: str = "COMMISSIONER",
+        officer_dept_id: str | None = None,
     ) -> InterDepartmentTask:
         policy = RolePolicyRegistry.get(role_id)
         task = self._repo.get_task(task_id)
         if not task:
             raise RecordNotFoundError("InterDepartmentTask", task_id)
-        policy.assert_can_advance_task(task)
+        effective_dept = officer_dept_id if officer_dept_id is not None else task.to_department_id
+        policy.assert_can_advance_task(task, effective_dept)
         task.advance_status(target_status=target_status, resolution_note=resolution_note, actor=actor)
         self._repo.save_task(task)
         self._event_bus.publish(

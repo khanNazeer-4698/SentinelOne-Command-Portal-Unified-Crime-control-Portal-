@@ -185,6 +185,8 @@ def create_app(db_path: str | Path = "data/command_center.db", seed_demo: bool =
             actor=actor,
             note=payload.get("note", ""),
             role_id=officer.role_id,
+            officer_id=officer.person_id,
+            officer_dept_id=officer.department_id,
         )
         return jsonify(record.to_dict())
 
@@ -325,6 +327,7 @@ def create_app(db_path: str | Path = "data/command_center.db", seed_demo: bool =
             resolution_note=payload.get("resolution_note", ""),
             actor=actor,
             role_id=officer.role_id,
+            officer_dept_id=officer.department_id,
         )
         return jsonify(task.to_dict())
 
